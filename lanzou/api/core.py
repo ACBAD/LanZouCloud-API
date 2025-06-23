@@ -11,7 +11,7 @@ from datetime import datetime
 from random import shuffle, uniform
 from time import sleep
 from typing import List
-
+from io import BytesIO
 import requests
 from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
 from urllib3 import disable_warnings
@@ -950,6 +950,53 @@ class LanZouCloud(object):
         if uploaded_handler is not None:
             uploaded_handler(dir_id, is_file=False)
         return self._upload_big_file(file_path, dir_id, callback=callback, uploaded_handler=uploaded_handler)
+
+    def upload_buffer(self, filename: str, bio_buffer: BytesIO, folder_id=-1, *, callback=None, uploaded_handler=None) -> int:
+        if bio_buffer.getbuffer().nbytes > self._max_size * 1048576:
+            return LanZouCloud.OFFICIAL_LIMITED
+        if not is_name_valid(filename):  # 不允许上传的格式
+            return LanZouCloud.OFFICIAL_LIMITED
+        # 文件已经存在同名文件就删除
+        filename = name_format(filename)
+        file_list = self.get_file_list(folder_id)
+        if file_list.find_by_name(filename):
+            self.delete(file_list.find_by_name(filename).id)
+        logger.debug(f'Upload file:{filename} to folder_id:{folder_id}')
+        bio_buffer.seek(0)
+        post_data = {
+            "task": "1",
+            "folder_id": str(folder_id),
+            "id": "WU_FILE_0",
+            "name": filename,
+            "upload_file": (filename, bio_buffer, 'application/octet-stream')
+        }
+        post_data = MultipartEncoder(post_data)
+        tmp_header = self._headers.copy()
+        tmp_header['Content-Type'] = post_data.content_type
+        # MultipartEncoderMonitor 每上传 8129 bytes数据调用一次回调函数，问题根源是 httplib 库
+        # issue : https://github.com/requests/toolbelt/issues/75
+        # 上传完成后，回调函数会被错误的多调用一次(强迫症受不了)。因此，下面重新封装了回调函数，修改了接受的参数，并阻断了多余的一次调用
+        self._upload_finished_flag = False  # 上传完成的标志
+
+        def _call_back(read_monitor):
+            if callback is not None:
+                if not self._upload_finished_flag:
+                    callback(filename, read_monitor.len, read_monitor.bytes_read)
+                if read_monitor.len == read_monitor.bytes_read:
+                    self._upload_finished_flag = True
+        monitor = MultipartEncoderMonitor(post_data, _call_back)
+        result = self._post('https://pc.woozooo.com/html5up.php', data=monitor, headers=tmp_header, timeout=3600)
+        if not result:  # 网络异常
+            return LanZouCloud.NETWORK_ERROR
+        else:
+            result = result.json()
+        if result["zt"] != 1:
+            logger.debug(f'Upload failed: result={result}')
+            return LanZouCloud.FAILED  # 上传失败
+        if uploaded_handler is not None:
+            file_id = int(result["text"][0]["id"])
+            uploaded_handler(file_id, is_file=True)  # 对已经上传的文件再进一步处理
+        return LanZouCloud.SUCCESS
 
     def upload_dir(self, dir_path, folder_id=-1, *, callback=None, failed_callback=None, uploaded_handler=None):
         """批量上传文件夹中的文件(不会递归上传子文件夹)
