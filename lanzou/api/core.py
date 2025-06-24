@@ -522,9 +522,8 @@ class LanZouCloud(object):
                                       pwd=pwd, url=share_url)
                 first_page = remove_notes(first_page.text)
                 # 一般情况 sign 的值就在 data 里，有时放在变量后面
-                sign = re.search(r"'sign':'([^']*)'", first_page).group(1)
-                if len(sign) < 20:  # 此时 sign 保存在变量里面, 变量名是 sign 匹配的字符
-                    sign = re.search(r"'sign':'([^']*)'", first_page).group(1)
+                sign_match = re.search(r"var wp_sign = '([^']*)';", first_page)
+                sign = sign_match.group(1)
                 post_data = {'action': 'downprocess', 'sign': sign, 'ves': 1}
                 # 某些特殊情况 share_url 会出现 webpage 参数, post_data 需要更多参数
                 # https://github.com/zaxtyson/LanZouCloud-API/issues/74
@@ -1167,6 +1166,66 @@ class LanZouCloud(object):
             return info.code
         return self.down_file_by_url(info.url, info.pwd, save_path, callback=callback, overwrite=overwrite,
                                      downloaded_handler=downloaded_handler)
+
+    def download2buffer(self, fid, file_buffer: BytesIO, callback=None) -> int:
+        """
+        def callback(int(content_length), now_size)
+        """
+        info = self.get_share_info(fid, is_file=True)
+        if info.code != LanZouCloud.SUCCESS:
+            return info.code
+        if not is_file_url(info.url):
+            return LanZouCloud.URL_INVALID
+        info = self.get_durl_by_url(info.url, info.pwd)
+        logger.debug(f'File direct url info: {info}')
+        if info.code != LanZouCloud.SUCCESS:
+            return info.code
+        resp = self._get(info.durl, stream=True)
+        if not resp:
+            return LanZouCloud.FAILED
+
+        # 对于 txt 文件, 可能出现没有 Content-Length 的情况
+        # 此时文件需要下载一次才会出现 Content-Length
+        # 这时候我们先读取一点数据, 再尝试获取一次, 通常只需读取 1 字节数据
+        content_length = resp.headers.get('Content-Length', None)
+        if not content_length:
+            data_iter = resp.iter_content(chunk_size=1)
+            max_retries = 5  # 5 次拿不到就算了
+            while not content_length and max_retries > 0:
+                max_retries -= 1
+                logger.warning("Not found Content-Length in response headers")
+                logger.debug("Read 1 byte from stream...")
+                try:
+                    next(data_iter)  # 读取一个字节
+                except StopIteration:
+                    logger.debug("Please wait for a moment before downloading")
+                    return LanZouCloud.FAILED
+                resp_ = self._get(info.durl, stream=True)  # 再请求一次试试
+                if not resp_:
+                    return LanZouCloud.FAILED
+                content_length = resp_.headers.get('Content-Length', None)
+                logger.debug(f"Content-Length: {content_length}")
+        if not content_length:
+            return LanZouCloud.FAILED  # 应该不会出现这种情况
+
+        resp = self._get(info.durl, stream=True, headers=self._headers)
+
+        if resp is None:  # 网络异常
+            return LanZouCloud.FAILED
+        if resp.status_code == 416:  # 已经下载完成
+            return LanZouCloud.SUCCESS
+        now_size = 0
+        file_buffer.seek(0)
+        file_buffer.truncate(0)
+        for chunk in resp.iter_content(4096):
+            if chunk:
+                file_buffer.write(chunk)
+                now_size += len(chunk)
+                if callback is not None:
+                    callback(int(content_length), now_size)
+        file_buffer.seek(0)
+        return LanZouCloud.SUCCESS
+
 
     def get_folder_info_by_url(self, share_url, dir_pwd='') -> FolderDetail:
         """获取文件夹里所有文件的信息"""
