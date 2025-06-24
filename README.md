@@ -264,3 +264,4 @@
 - 取消使用`种子文件`下载大文件，自动识别分卷压缩文件并解压
 - 上传/下载时支持使用回调函数显示进度  [#1](https://github.com/zaxtyson/LanZouCloud-CMD/issues/1)
 - 不再向上抛异常，而是返回错误码
+- 新增 `LanZouCloudWithExceptions` 类，可通过异常机制处理错误
