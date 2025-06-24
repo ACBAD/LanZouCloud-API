@@ -534,9 +534,10 @@ class LanZouCloud(object):
                     web_sign_key = re.search(r"var c?websignkeyc?\s*=\s*'(.+?)';", first_page).group(1)
                     post_data = {'action': 'downprocess', 'signs': ajax_data, 'sign': sign, 'ves': 1,
                                  'websign': web_sign, 'websignkey': web_sign_key}
-                link_info = self._post(self._host_url + '/ajaxm.php', post_data)
+                ajax_match = re.search(r"file=([^']*)'", first_page)
+                link_info = self._post(self._host_url + '/ajaxm.php?file=' + ajax_match.group(1),
+                                       post_data)  # 保存了重定向前的链接信息和文件名
                 if not link_info:
-
                     return FileDetail(LanZouCloud.NETWORK_ERROR, name=f_name, time=f_time, size=f_size, desc=f_desc,
                                       pwd=pwd, url=share_url)
                 link_info = link_info.json()
@@ -1167,7 +1168,7 @@ class LanZouCloud(object):
         return self.down_file_by_url(info.url, info.pwd, save_path, callback=callback, overwrite=overwrite,
                                      downloaded_handler=downloaded_handler)
 
-    def download2buffer(self, fid, file_buffer: BytesIO, callback=None) -> int:
+    def download2buffer(self, fid: int, file_buffer: BytesIO, callback=None) -> int:
         """
         def callback(int(content_length), now_size)
         """
