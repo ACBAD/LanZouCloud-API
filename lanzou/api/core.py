@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from random import shuffle, uniform
 from time import sleep
-from typing import List
+from typing import List, Callable, Optional
 from io import BytesIO
 import requests
 from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
@@ -1168,7 +1168,7 @@ class LanZouCloud(object):
         return self.down_file_by_url(info.url, info.pwd, save_path, callback=callback, overwrite=overwrite,
                                      downloaded_handler=downloaded_handler)
 
-    def download2buffer(self, fid: int, file_buffer: BytesIO, callback=None) -> int:
+    def download2buffer(self, fid: int, file_buffer: BytesIO, callback: Optional[Callable] = None) -> int:
         """
         def callback(int(content_length), now_size)
         """
