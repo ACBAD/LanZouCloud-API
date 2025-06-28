@@ -1519,3 +1519,22 @@ class LanZouCloud(object):
                                         recursive=True)
 
         return LanZouCloud.SUCCESS
+
+from .exceptions import LanZouCloudError, raise_on_error
+
+
+class LanZouCloudWithExceptions(LanZouCloud):
+    """Subclass of :class:`LanZouCloud` that raises exceptions on failure."""
+
+    # Example overrides using the decorator
+    @raise_on_error
+    def set_max_size(self, max_size=100):
+        return super().set_max_size(max_size)
+
+    @raise_on_error
+    def set_upload_delay(self, t_range: tuple):
+        return super().set_upload_delay(t_range)
+
+    @raise_on_error
+    def login(self, username, passwd):
+        return super().login(username, passwd)
